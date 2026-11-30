@@ -1145,6 +1145,22 @@ function colCF(){const obj={};document.querySelectorAll('#cf-inputs input').forE
 // ── PIPELINE ──
 let pView='board';
 function setPView(v){pView=v;const bb=document.getElementById('p-view-board'),lb=document.getElementById('p-view-list');if(bb){bb.style.background=v==='board'?'#E8401C':'';bb.style.color=v==='board'?'#fff':'';}if(lb){lb.style.background=v==='list'?'#E8401C':'';lb.style.color=v==='list'?'#fff':'';}renderPipeline();}
+function nextOpenTaskLine(contactId){
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const n=new Date();
+  const tod=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0');
+  const open=(S.tasks||[]).filter(t=>!t.done&&t.contactId==contactId&&t.due);
+  if(!contactId||!open.length)return '<div style="font-size:11px;color:var(--text3);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">No open task</div>';
+  open.sort((a,b)=>String(a.due).slice(0,10).localeCompare(String(b.due).slice(0,10)));
+  const t=open[0],due=String(t.due).slice(0,10),parts=due.split('-');
+  const dt=(parts.length===3)?new Date(+parts[0],+parts[1]-1,+parts[2]):null;
+  const label=dt?dt.toLocaleDateString('en-US',{month:'short',day:'numeric'}):due;
+  let color='var(--text3)';
+  if(due<tod)color='var(--rd)';
+  else if(due===tod)color='var(--am)';
+  const raw=String(t.title||''),trunc=raw.length>28?raw.slice(0,27)+'\u2026':raw;
+  return '<div style="font-size:11px;color:'+color+';margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+esc(raw)+'">\uD83D\uDCC5 Next: '+esc(label)+' \u00b7 '+esc(trunc)+'</div>';
+}
 function renderPipeline(){
   const df=document.getElementById('pdf')?.value||'',af=document.getElementById('paf')?.value;
   const sort=document.getElementById('psort')?.value||'stage';
@@ -1195,6 +1211,7 @@ function renderPipeline(){
             <span>${p.estimatedCost?'$'+Number(p.estimatedCost).toLocaleString():'—'}</span>
             <span>${mn(p.assignee)}</span>
           </div>
+          ${nextOpenTaskLine(p.contactId)}
         </div>`).join('')||'<div style="font-size:12px;color:var(--text2);padding:5px 0;">—</div>'}
         ${tot>0?`<div style="font-size:12px;font-weight:600;color:var(--text2);margin-top:5px;text-align:right;border-top:1px solid var(--border);padding-top:5px;">$${tot.toLocaleString()}</div>`:''}
       </div>`;
@@ -1729,9 +1746,9 @@ function saveComm(){const cid=parseInt(document.getElementById('comm-cid').value
 // ── TASK CRUD ──
 function openTaskModal(cid,pid){if(!canEdit()){alert('Read-only.');return;}rebuildSel();const psel=document.getElementById('tm-project');psel.innerHTML='<option value="">None</option>'+(S.projects||[]).map(p=>'<option value="'+p.id+'">'+p.name+(p.contactName?' ('+p.contactName+')':'')+'</option>').join('');const csel=document.getElementById('tm-contact');csel.innerHTML='<option value="">None</option>'+S.contacts.map(c=>'<option value="'+c.id+'">'+c.name+(c.llc?' / '+c.llc:'')+'</option>').join('');if(pid){psel.value=pid;syncTaskContact(pid);}else if(cid)csel.value=cid;['tm-title','tm-due','tm-notes'].forEach(id=>setVal(id,''));setVal('tm-assign',au());setVal('tm-recur','');openModalFront('task-modal');}
 function syncTaskContact(pid){const p=(S.projects||[]).find(x=>x.id==parseInt(pid));const csel=document.getElementById('tm-contact');csel.innerHTML='<option value="">None</option>'+S.contacts.map(c=>'<option value="'+c.id+'">'+c.name+(c.llc?' / '+c.llc:'')+'</option>').join('');if(p&&p.contactId)csel.value=p.contactId;}
-function saveTask(){const title=document.getElementById('tm-title').value.trim();if(!title)return alert('Title required.');const pid=document.getElementById('tm-project')?.value||null;const cid=document.getElementById('tm-contact').value||null;const p=pid?(S.projects||[]).find(x=>x.id==parseInt(pid)):null;const c=cid?S.contacts.find(x=>x.id==parseInt(cid)):null;S.tasks.push({id:S.nextId++,title,projectId:pid?parseInt(pid):null,contactId:cid?parseInt(cid):(p&&p.contactId?p.contactId:null),assignee:parseInt(document.getElementById('tm-assign').value),due:document.getElementById('tm-due').value||'',type:document.getElementById('tm-type').value,notes:document.getElementById('tm-notes').value.trim(),done:false,recur:document.getElementById('tm-recur').value||''});logA('Task: '+title+(p?' for '+p.name:c?' for '+c.name:''),null);auditL('Task created',title);saveState();closeModal('task-modal');renderTasks();updateBadge();}
-function togTask(id){const t=S.tasks.find(x=>x.id==id);if(!t)return;t.done=!t.done;if(t.done&&t.recur&&RDAYS[t.recur]){const nd=addDays(t.due||today(),RDAYS[t.recur]);S.tasks.push({id:S.nextId++,title:t.title,projectId:t.projectId||null,contactId:t.contactId||null,assignee:t.assignee,due:nd,type:t.type,notes:t.notes,done:false,recur:t.recur,auto:true});showInApp('Recurring task scheduled','"'+t.title+'" next due: '+nd);}const p=t.projectId?(S.projects||[]).find(x=>x.id==t.projectId):null;if(p){p.lastActivity=today();if(!p.log)p.log=[];p.log.push({msg:'Task '+(t.done?'done':'reopened')+': '+t.title,ts:ts(),user:au()});}const c=t.contactId?S.contacts.find(x=>x.id==t.contactId):null;if(c)c.lastActivity=today();logA('Task '+(t.done?'done':'reopened')+': '+t.title,t.contactId||null);saveState();renderTasks();updateBadge();}
-function delTask(id){if(!canEdit()){alert('Read-only access.');return;}if(!confirm('Delete?'))return;S.tasks=S.tasks.filter(t=>t.id!=id);saveState();renderTasks();updateBadge();}
+function saveTask(){const title=document.getElementById('tm-title').value.trim();if(!title)return alert('Title required.');const pid=document.getElementById('tm-project')?.value||null;const cid=document.getElementById('tm-contact').value||null;const p=pid?(S.projects||[]).find(x=>x.id==parseInt(pid)):null;const c=cid?S.contacts.find(x=>x.id==parseInt(cid)):null;S.tasks.push({id:S.nextId++,title,projectId:pid?parseInt(pid):null,contactId:cid?parseInt(cid):(p&&p.contactId?p.contactId:null),assignee:parseInt(document.getElementById('tm-assign').value),due:document.getElementById('tm-due').value||'',type:document.getElementById('tm-type').value,notes:document.getElementById('tm-notes').value.trim(),done:false,recur:document.getElementById('tm-recur').value||''});logA('Task: '+title+(p?' for '+p.name:c?' for '+c.name:''),null);auditL('Task created',title);saveState();closeModal('task-modal');renderTasks();renderPipeline();updateBadge();}
+function togTask(id){const t=S.tasks.find(x=>x.id==id);if(!t)return;t.done=!t.done;if(t.done&&t.recur&&RDAYS[t.recur]){const nd=addDays(t.due||today(),RDAYS[t.recur]);S.tasks.push({id:S.nextId++,title:t.title,projectId:t.projectId||null,contactId:t.contactId||null,assignee:t.assignee,due:nd,type:t.type,notes:t.notes,done:false,recur:t.recur,auto:true});showInApp('Recurring task scheduled','"'+t.title+'" next due: '+nd);}const p=t.projectId?(S.projects||[]).find(x=>x.id==t.projectId):null;if(p){p.lastActivity=today();if(!p.log)p.log=[];p.log.push({msg:'Task '+(t.done?'done':'reopened')+': '+t.title,ts:ts(),user:au()});}const c=t.contactId?S.contacts.find(x=>x.id==t.contactId):null;if(c)c.lastActivity=today();logA('Task '+(t.done?'done':'reopened')+': '+t.title,t.contactId||null);saveState();renderTasks();renderPipeline();updateBadge();}
+function delTask(id){if(!canEdit()){alert('Read-only access.');return;}if(!confirm('Delete?'))return;S.tasks=S.tasks.filter(t=>t.id!=id);saveState();renderTasks();renderPipeline();updateBadge();}
 function genSeq(projectId,stage,assignee,contactId){const steps=(S.customSeq||SEQ)[stage];if(!steps)return;steps.forEach(s=>{const task={id:S.nextId++,title:s.title,projectId:projectId||null,contactId:contactId||null,assignee:assignee??au(),due:addDays(today(),s.day),type:s.type,notes:s.notes,done:false,auto:true};S.tasks.push(task);if(s.type==='Email')createPlaybookEmailJob(task);});}
 function dripForNotes(notes){const m=String(notes||'').match(/Email Drip Stage\s*([1-4])/i);if(!m)return null;return DRIP[parseInt(m[1],10)-1]||null;}
 function createPlaybookEmailJob(task){
